@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Island Drive</title>
+<meta name="claude:search" content="A 3D multiplayer driving game on a small island. Drive a low-poly car, collect gold coins, and see other players who are on the page at the same time. Works with touch buttons or a keyboard.">
+<style>
+:root{--ink:#10324a;--card:#fff;--hot:#ff5a36}
+@media (prefers-color-scheme:dark){:root{--ink:#eef7ff;--card:#143047;color-scheme:dark}}
+:root[data-theme="dark"]{--ink:#eef7ff;--card:#143047}
+:root[data-theme="light"]{--ink:#10324a;--card:#fff}
+html,body{margin:0;height:100%;overflow:hidden;background:#8fd3f4;font:700 16px system-ui,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+canvas{position:fixed;inset:0;display:block}
+.hud{position:fixed;top:0;padding:calc(env(safe-area-inset-top,0px) + 10px) 12px 0;color:var(--ink)}
+.box{background:var(--card);border-radius:12px;padding:8px 12px}
+#left{left:0}#right{right:0;text-align:right}
+button{position:fixed;bottom:0;margin:0 0 calc(env(safe-area-inset-bottom,0px) + 18px);width:clamp(64px,20vw,92px);height:clamp(64px,20vw,92px);border-radius:50%;border:0;background:var(--card);color:var(--ink);font:800 20px system-ui,sans-serif;opacity:.85;touch-action:none}
+button.on{background:var(--hot);color:#fff;opacity:1}
+#l{left:12px}#r{left:calc(clamp(64px,20vw,92px) + 22px)}#g{right:12px}#b{right:calc(clamp(64px,20vw,92px) + 22px)}
+</style>
+</head>
+<body>
+<div class="hud" id="left"><div class="box"><div id="score">Coins: 0</div><div id="speed">0 km/h</div></div></div>
+<div class="hud" id="right"><div class="box"><div id="net">Connecting…</div><div id="board"></div></div></div>
+<button id="l" aria-label="Steer left">◀</button><button id="r" aria-label="Steer right">▶</button>
+<button id="b" aria-label="Brake or reverse">Brake</button><button id="g" aria-label="Accelerate">Gas</button>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x8fd3f4);scene.fog=new THREE.Fog(0x8fd3f4,200,900);
+const cam=new THREE.PerspectiveCamera(65,1,.5,2000);
+const ren=new THREE.WebGLRenderer({antialias:true});ren.setPixelRatio(Math.min(devicePixelRatio,2));document.body.prepend(ren.domElement);
+function resize(){ren.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.fov=cam.aspect<1?78:62;cam.updateProjectionMatrix()}
+addEventListener('resize',resize);resize();
+scene.add(new THREE.HemisphereLight(0xffffff,0x557755,.9));
+const sun=new THREE.DirectionalLight(0xffffff,.6);sun.position.set(30,60,20);scene.add(sun);
+const mat=c=>new THREE.MeshLambertMaterial({color:c});
+function mesh(geo,c,x,y,z,parent=scene){const m=new THREE.Mesh(geo,mat(c));m.position.set(x,y,z);parent.add(m);return m}
+const flat=(geo,c,y)=>{mesh(geo,c,0,y,0).rotation.x=-Math.PI/2};
+flat(new THREE.CircleGeometry(1400,48),0x1d8fb8,-.8);
+flat(new THREE.CircleGeometry(305,80),0xf1d99b,-.2);
+flat(new THREE.CircleGeometry(285,80),0x63b84a,0);
+flat(new THREE.RingGeometry(141,159,128),0x4a5058,.08);
+flat(new THREE.PlaneGeometry(12,300),0x4a5058,.12);
+flat(new THREE.PlaneGeometry(300,12),0x4a5058,.16);
+for(const[r,y]of[[80,.09],[230,.1]])flat(new THREE.RingGeometry(r-7,r+7,128),0x4a5058,y);
+for(const[t,y]of[[.785,.13],[-.785,.14]]){const d=mesh(new THREE.PlaneGeometry(10,460),0x4a5058,0,y,0);d.rotation.set(-Math.PI/2,0,t)}
+const dummy=new THREE.Object3D();
+function many(geo,c,list){const m=new THREE.InstancedMesh(geo,mat(c),list.length);list.forEach(([x,y,z,sc=1,ry=0],i)=>{dummy.position.set(x,y,z);dummy.scale.setScalar(sc);dummy.rotation.set(0,ry,0);dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix)});m.frustumCulled=false;scene.add(m)}
+const onRoad=(x,z,w)=>[80,230].some(r=>Math.abs(Math.hypot(x,z)-r)<7+w)||(Math.hypot(x,z)<230&&Math.abs(Math.abs(x)-Math.abs(z))/1.414<5+w)||Math.abs(Math.hypot(x,z)-150)<9+w||(Math.abs(x)<6+w&&Math.abs(z)<150)||(Math.abs(z)<6+w&&Math.abs(x)<150);
+let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
+function spots(n,w,min=15,max=278){const out=[];while(out.length<n){const a=rnd()*6.283,r=min+rnd()*(max-min),x=Math.cos(a)*r,z=Math.sin(a)*r;if(!onRoad(x,z,w))out.push([x,z,.7+rnd()*.7,rnd()*6.283])}return out}
+const dashes=[];for(let i=0;i<120;i++){const a=i/120*6.283;dashes.push([Math.cos(a)*150,.2,Math.sin(a)*150,1,-a])}
+many(new THREE.BoxGeometry(.5,.05,3),0xffffff,dashes);
+const pines=spots(380,5),palms=spots(90,3,260,298),trees=[...pines,...palms].map(([x,z])=>[x,z]);
+const at=(l,y)=>l.map(([x,z,sc,ry])=>[x,y*sc,z,sc,ry]);
+many(new THREE.CylinderGeometry(.5,.7,3,6),0x8a5a32,at(pines,1.5));
+many(new THREE.ConeGeometry(2.8,5,7),0x23804a,at(pines,4.8));
+many(new THREE.ConeGeometry(2,4,7),0x2e9a58,at(pines,7));
+many(new THREE.CylinderGeometry(.3,.5,7,6),0xa87440,at(palms,3.5));
+many(new THREE.ConeGeometry(3.5,1.4,6),0x35b36b,at(palms,7.4));
+const houses=spots(45,8,30,270);
+many(new THREE.BoxGeometry(7,5,7),0xfff1dc,at(houses,2.5));
+many(new THREE.ConeGeometry(6,3.5,4),0xd9483b,houses.map(([x,z,sc,ry])=>[x,6.75*sc,z,sc,ry+.785]));
+houses.forEach(([x,z])=>{for(let i=trees.length-1;i>=0;i--)if(Math.hypot(trees[i][0]-x,trees[i][1]-z)<7)trees.splice(i,1)});
+houses.forEach(([x,z,sc])=>trees.push([x,z,5*sc]));
+many(new THREE.DodecahedronGeometry(1.2),0x8d939c,at(spots(120,3),.5));
+many(new THREE.SphereGeometry(.35,6,4),0xff6fae,at(spots(300,1),.3));
+many(new THREE.SphereGeometry(.35,6,4),0xffe14d,at(spots(300,1),.3));
+for(const[x,z,h]of[[-420,-300,160],[-250,-480,110],[430,-260,130]]){mesh(new THREE.ConeGeometry(h,h,8),0x5f7d6a,x,h/2-2,z);mesh(new THREE.ConeGeometry(h*.3,h*.3,8),0xffffff,x,h*.85-1.5,z)}
+for(let i=0;i<6;i++)mesh(new THREE.CylinderGeometry(4-i*.4,4.4-i*.4,6,12),i%2?0xffffff:0xe23b32,210,3+i*6,210);
+mesh(new THREE.SphereGeometry(3,10,8),0xfff3a0,210,39,210);trees.push([210,210,6]);
+const puffs=[];for(let i=0;i<70;i++)puffs.push([rnd()*900-450,70+rnd()*30,rnd()*900-450,1+rnd()*2]);
+many(new THREE.SphereGeometry(6,7,5),0xffffff,puffs);
+const coins=[];
+for(let i=0;i<90;i++){let x,z;if(i<48){const a=i/48*6.283,r=i%2?146:154;x=Math.cos(a)*r;z=Math.sin(a)*r}else{const t=((i-48>>1)-10)*13+6;if(i%2){x=t;z=0}else{x=0;z=t}}
+const c=mesh(new THREE.CylinderGeometry(1,1,.3,16),0xffc81e,x,1.4,z);c.rotation.x=Math.PI/2;coins.push(c)}
+function makeCar(color){const g=new THREE.Group();
+mesh(new THREE.BoxGeometry(2.2,.8,4),color,0,.9,0,g);mesh(new THREE.BoxGeometry(1.8,.7,1.8),0xdff4ff,0,1.6,-.3,g);mesh(new THREE.BoxGeometry(1.9,.15,1.6),color,0,2,-.35,g);
+for(const x of[-1.15,1.15])for(const z of[-1.3,1.3])mesh(new THREE.CylinderGeometry(.55,.55,.4,12),0x222222,x,.55,z,g).rotation.z=Math.PI/2;
+for(const x of[-.7,.7])mesh(new THREE.BoxGeometry(.4,.25,.1),0xfff3a0,x,1,2.02,g);
+scene.add(g);return g}
+const COLORS=[['Red',0xff4438],['Orange',0xff8c1a],['Purple',0x8b5cf6],['Pink',0xff5fa2],['Blue',0x2563eb],['Teal',0x0fb5a8]];
+const pick=Math.random()*COLORS.length|0, myName=COLORS[pick][0]+' '+(10+Math.random()*90|0);
+const car=makeCar(COLORS[pick][1]);
+const me={x:150+(Math.random()*6-3),z:Math.random()*10-5,h:0,v:0,score:0};
+const keys={l:0,r:0,g:0,b:0};
+for(const k in keys){const el=$(k),set=v=>{keys[k]=v;el.classList.toggle('on',!!v)};
+el.addEventListener('pointerdown',e=>{e.preventDefault();el.setPointerCapture(e.pointerId);set(1)});
+for(const t of['pointerup','pointercancel','lostpointercapture'])el.addEventListener(t,()=>set(0))}
+const map={ArrowLeft:'l',ArrowRight:'r',ArrowUp:'g',ArrowDown:'b',a:'l',d:'r',w:'g',s:'b'};
+for(const[t,v]of[['keydown',1],['keyup',0]])addEventListener(t,e=>{const k=map[e.key];if(k){keys[k]=v;e.preventDefault()}});
+addEventListener('blur',()=>{for(const k in keys)keys[k]=0});
+const others=new Map();let room=null,mine=null;
+function board(){const list=[[myName+' (you)',me.score],...[...others.values()].map(o=>[o.name,o.score])].sort((a,b)=>b[1]-a[1]).slice(0,5);
+$('board').replaceChildren(...list.map(([n,s])=>{const d=document.createElement('div');d.textContent=n+': '+s;return d}));
+if(room)$('net').textContent=others.size?(others.size+1)+' drivers online':'Waiting for friends'}
+function onPeers(list){const seen=new Set();
+for(const s of list){seen.add(s.id);let o=others.get(s.id);
+if(!o){o={car:makeCar(COLORS[s.c][1])};o.car.position.set(s.x,0,s.z);others.set(s.id,o)}
+o.x=s.x;o.z=s.z;o.h=s.h;o.score=s.s;o.name=s.n}
+for(const[id,o]of others)if(!seen.has(id)){scene.remove(o.car);others.delete(id)}board()}
+function connect(){const ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host);
+ws.onopen=()=>{room=ws;mine={presence:d=>{if(ws.readyState===1)ws.send(JSON.stringify(d))}};board()};
+ws.onmessage=e=>onPeers(JSON.parse(e.data));
+ws.onclose=()=>{room=mine=null;onPeers([]);$('net').textContent='Reconnecting…';setTimeout(connect,2000)}}
+connect();
+let last=performance.now(),sent=0;
+function loop(now){const dt=Math.min((now-last)/1000,.05);last=now;
+me.v+=(keys.g*32-keys.b*34)*dt;me.v*=Math.pow(keys.g||keys.b?.75:.35,dt);
+const off=!onRoad(me.x,me.z,1);
+me.v=Math.max(-10,Math.min(off?22:45,me.v));
+me.h+=(keys.l-keys.r)*2.1*dt*Math.max(-1,Math.min(1,me.v/10));
+me.x+=Math.sin(me.h)*me.v*dt;me.z+=Math.cos(me.h)*me.v*dt;
+for(const[x,z,w=2.4]of trees){const dx=me.x-x,dz=me.z-z,d=Math.hypot(dx,dz);if(d<w){me.x=x+dx/(d||1)*w;me.z=z+dz/(d||1)*w;me.v*=.5}}
+const r=Math.hypot(me.x,me.z);if(r>298){me.x*=298/r;me.z*=298/r;me.v*=.5}
+car.position.set(me.x,0,me.z);car.rotation.y=me.h;
+for(const c of coins){c.rotation.z+=2*dt;if(c.visible&&Math.hypot(me.x-c.position.x,me.z-c.position.z)<2.5){c.visible=false;me.score++;$('score').textContent='Coins: '+me.score;board();setTimeout(()=>c.visible=true,8000)}}
+const k=1-Math.pow(.001,dt);
+for(const o of others.values()){const p=o.car.position;p.x+=(o.x-p.x)*k;p.z+=(o.z-p.z)*k;o.car.rotation.y+=Math.atan2(Math.sin(o.h-o.car.rotation.y),Math.cos(o.h-o.car.rotation.y))*k}
+if(mine&&now-sent>100){sent=now;try{const q=mine.presence({x:+me.x.toFixed(2),z:+me.z.toFixed(2),h:+me.h.toFixed(2),c:pick,s:me.score,n:myName});if(q&&q.catch)q.catch(()=>{})}catch(e){}}
+cam.position.lerp(new THREE.Vector3(me.x-Math.sin(me.h)*12,7,me.z-Math.cos(me.h)*12),1-Math.pow(.002,dt));
+cam.lookAt(me.x+Math.sin(me.h)*5,1,me.z+Math.cos(me.h)*5);
+$('speed').textContent=Math.round(Math.abs(me.v)*3.6)+' km/h';
+ren.render(scene,cam);requestAnimationFrame(loop)}
+board();requestAnimationFrame(loop);
+</script>
+</body>
+</html>
